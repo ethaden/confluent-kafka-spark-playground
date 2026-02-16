@@ -1,0 +1,5 @@
+client.properties
+.venv
+.python-version
+.vscode
+*.properties

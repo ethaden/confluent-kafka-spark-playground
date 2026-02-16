@@ -1,0 +1,11 @@
+# Required connection configs for Kafka producer, consumer, and admin
+bootstrap.servers=<BOOTSTRAP_SERVER_URL>:9092
+security.protocol=SASL_SSL
+sasl.mechanisms=PLAIN
+sasl.username=<CLUSTER_API_KEY_ID>
+sasl.password=<CLUSTER_API_KEY_SECRET>
+
+client.id=CONSUMER_GROUP_CLIENT_ID
+url=<SCHEMA_REGISTRY_URL>
+basic.auth.user.info=<SR_API_KEY_ID>:<SR_API_KEY_SECRET>
+topic.prefix=<YOUR_CUSTOM_TOPIC_PREFIX_OR_EMPTY_STRING>

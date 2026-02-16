@@ -1,0 +1,34 @@
+= Spark with Confluent Cloud Example
+
+== Preparations
+
+Set up a cluster in Confluent Cloud.
+
+This project uses python and requires a recent version of Python.
+Additionally, the package manager `uv` is required, instructions for installing it can be found here:
+https://docs.astral.sh/uv/getting-started/installation/
+
+Change to the folder `python` and initialize the environment:
+
+```console
+uv venv
+```
+
+
+
+== Usage
+
+```console
+export BOOTSTRAP_SERVER=pkc-7xoy1.eu-central-1.aws.confluent.cloud:9092
+kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test
+```
+
+Idempotent write:
+
+```console
+kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test --producer-property enable.idempotence=true
+```
+
+```console
+kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test --producer-property enable.idempotence=true --request-required-acks -1 --producer-property max.in.flight.requests.per.connection=5
+```
