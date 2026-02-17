@@ -18,17 +18,10 @@ uv venv
 
 == Usage
 
-```console
-export BOOTSTRAP_SERVER=pkc-7xoy1.eu-central-1.aws.confluent.cloud:9092
-kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test
-```
 
-Idempotent write:
+uv run spark-submit \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1 \
+  --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  consumer-spark-no-schema.py
 
-```console
-kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test --producer-property enable.idempotence=true
-```
-
-```console
-kafka-console-producer --bootstrap-server ${BOOTSTRAP_SERVER} --producer.config client.properties --topic test --producer-property enable.idempotence=true --request-required-acks -1 --producer-property max.in.flight.requests.per.connection=5
-```
