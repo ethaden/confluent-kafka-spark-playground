@@ -1,7 +1,16 @@
+# Use spark-submit for running this code, e.g. 
+# spark-submit \
+#  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1 \
+#  --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+#  --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+#  consumer-spark-no-schema.py
+
 from typing import Dict
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import explode
 from pyspark.sql.functions import split
+from pyspark.sql.functions import decode, from_json
+from pyspark.sql.types import *
 
 def read_config()->Dict[str, str]:
     # reads the client configuration from client.properties
@@ -29,7 +38,6 @@ def consume(topic: str, config: Dict[str, str]):
     .format("kafka")
     .option("kafka.bootstrap.servers", config['bootstrap.servers'])
     .option("subscribePattern", topic)
-    #.option("connect.kafka.cluster.id", "lkc-rzkm91")
     .option("kafka.sasl.mechanism", config['sasl.mechanisms'])
     .option("kafka.security.protocol", config['security.protocol'])
     # Either the next line or the line after that are required
@@ -41,11 +49,23 @@ def consume(topic: str, config: Dict[str, str]):
     .option("minPartitions",64)
     .load()
   )
-  query = df \
+  #schema = spark.read.json(df.rdd.map(lambda r: r['value'])).schema
+  schema = StructType([
+     StructField("measurement", StringType()),
+     StructField("unit", StringType()),
+     StructField("value", DoubleType())
+     ])
+  values = df \
+    .withColumn("value_str", decode("value", "UTF-8")) \
+    .drop("value") \
+    .withColumn("value_json", from_json("value_str", schema)).select("*", "value_json.*") \
+    .drop("value_str") \
+    .drop("value_json")
+  
+  query = values \
     .writeStream \
     .format("console") \
     .start()
-  # .outputMode("complete") \
 
   query.awaitTermination()
 

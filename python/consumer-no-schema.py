@@ -29,7 +29,7 @@ def consume(topic: str, config: Dict[str, str]):
   # Remove schema registry entries from config
   config.pop('url')
   config.pop('basic.auth.user.info')
-  config["group.id"] = "consumer-without-schema-4"
+  #config["group.id"] = "consumer-without-schema-5"
   config["auto.offset.reset"] = "earliest"
 
   # creates a new consumer instance

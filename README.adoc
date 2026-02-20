@@ -18,10 +18,49 @@ uv venv
 
 == Usage
 
+The regular python clients can be executed like this:
 
+```console
+uv run python producer-no-schema.py
+```
+
+The pyspark examples cannot be executed directly due to their dependencies on Java Kafka libraries. Instead, they are `submitted` to Spark, either on the local machine or to a Spark cluster. The `spark-submit` command will take care of fetching dependent packages from Maven. You can find the latest packages here:
+https://mvnrepository.com/artifact/org.apache.spark/spark-sql-kafka-0-10
+
+```console
+export PACKAGES=org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1
 uv run spark-submit \
-  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1 \
+  --packages "${PACKAGES}" \
   --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
   --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
-  consumer-spark-no-schema.py
+  consumer-spark-filter-schema-id.py
+```
 
+
+=== Background
+
+If Schema Registry is used for a value, then the Confluent serializers add a magic byte (\x00) in front of the serialized payload, followed by 4 bytes representing the Schema ID as assigned by the Schema Registry in big endian (internet) notation, then followed by the actual serialized value.
+
+First, let's just look at the binary representation of the schema ID in big endian and how to convert it back in Pyspark with Spark-native functions:
+```console
+from pyspark.sql import Row
+import pyspark.sql.types as T
+import pyspark.sql.functions as F
+df = spark.createDataFrame([
+    Row(schema_id_binary=b'\x00\x01\x87\xFE'),
+])
+df.show()
+df.withColumn("schema_id", F.conv(F.hex(F.col("schema_id_binary")),16 ,10).cast("int")).show()
+```
+
+Now let's look at a real-world example where we also have the magic byte \x00 and some random serialized payload at the end:
+
+```console
+df = spark.createDataFrame([
+    Row(schema_id_binary=b'\x00\x00\x01\x87\xFE{'),
+])
+df.show()
+df.withColumn("schema_id", F.conv(F.hex(F.substring(F.col("schema_id_binary"),1,5)),16 ,10).cast("int")).show()
+```
+
+We need to use the `substring` method in the correct way here, but that's basically it.

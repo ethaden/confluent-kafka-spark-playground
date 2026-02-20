@@ -13,5 +13,8 @@ dependencies = [
     "jsonschema>=4.26.0",
     "kafka-python>=2.3.0",
     "orjson>=3.11.7",
+    "pandas>=3.0.1",
+    "protobuf>=6.33.5",
+    "pyarrow>=23.0.1",
     "pyspark>=4.1.1",
 ]
