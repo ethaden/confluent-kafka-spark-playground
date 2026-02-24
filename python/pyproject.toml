@@ -9,6 +9,7 @@ dependencies = [
     "authlib>=1.6.8",
     "cachetools>=7.0.1",
     "certifi>=2026.1.4",
+    "confluent-kafka>=2.13.0",
     "httpx>=0.28.1",
     "jsonschema>=4.26.0",
     "kafka-python>=2.3.0",
@@ -17,4 +18,5 @@ dependencies = [
     "protobuf>=6.33.5",
     "pyarrow>=23.0.1",
     "pyspark>=4.1.1",
+    "requests>=2.32.5",
 ]

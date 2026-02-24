@@ -7,8 +7,10 @@
 
 # Note: This code requires Spark 4.x or Databricks Runtime 16.2 and above
 
-from typing import Dict
+from typing import Any, Dict, Tuple
 import json
+import jsonschema
+import requests
 from pyspark.sql import SparkSession
 from pyspark.sql.streaming.stateful_processor import StatefulProcessor, StatefulProcessorHandle
 from pyspark.sql.functions import explode
@@ -28,33 +30,68 @@ def read_config()->Dict[str, str]:
                 config[parameter] = value.strip()
     return config
 
-class SchemaRegistryQueryProcessor(StatefulProcessor):
+# Use a factory for parameterizing the SchemaRegistryQueryProcessor wherever it is instanciated by Spark
+def getSchemaRegistryQueryProcessor(validateSchema: bool, schemaRegistryUrl: str, schemaRegistryUsername: str, schemaRegistryPassword: str):
+  class SchemaRegistryQueryProcessor(StatefulProcessor):
     def init(self, handle: StatefulProcessorHandle) -> None:
-      self.schema_id_map = handle.getMapState(stateName="schemas", userKeySchema="schema_id int", valueSchema="schema string")
-      #self.schema_id_map[]
+        self.schema_id_map = handle.getMapState(stateName="schemas", userKeySchema="schema_id string", valueSchema="schema string")
+        self.validateSchema = validateSchema
+        self.schemaRegistryUrl = schemaRegistryUrl
+        self.schemaRegistryUsername = schemaRegistryUsername
+        self.schemaRegistryPassword = schemaRegistryPassword
+        self.schemaRegistryHeaders = { 
+           'Accept': 'application/vnd.schemaregistry.v1+json',
+        }
+
+    def getSchemaFromRegistry(self, id: str):
+      res = requests.get(url=f'{self.schemaRegistryUrl}/schemas/ids/{id}', 
+        auth=(self.schemaRegistryUsername, self.schemaRegistryPassword),
+        headers=self.schemaRegistryHeaders,
+        params={'format': ''},
+        data=None
+      )
+      if res != None and res.status_code == 200:
+         return res.json().get('schema')
+      return None
+
+    def deserialize_json(self, data: str, schema)->Tuple[str, bool]:
+      decoded_data = data.decode('UTF-8')
+      valid = True
+      if self.validateSchema:
+        try:
+          jsonschema.validate(decoded_data, schema)
+        except:
+          valid = False
+      return decoded_data, valid
+
+    def deserialize(self, data_str: str, schema)->Tuple[str, bool]:
+      if '$schema' in schema:
+        return self.deserialize_json(data_str, schema)
+      return None, False
 
     def handleInputRows(self, key, rows, timerValues) -> T.Iterator[T.Row]:
       for row in rows:
-        #schema_id = row['schema_id']
-        schema = '{}'
-        #if self.schema_id_map.exists():
-        #  if self.schema_id_map.containsKey(schema_id):
-        #    schema = self.schema_id_map.getValue(schema_id)
-        #yield T.Row(**row.asDict(), value_map=schema)
-        schema = T.StructType([
-            T.StructField("measurement", T.StringType()),
-            T.StructField("unit", T.StringType()),
-            T.StructField("value", T.DoubleType())
-            ])
-        values = row.asDict()
-        #values['value_map'] = json.loads(values['value'])
-           #row.withColumn(F.col('values_map'), F.from_json(F.decode(F.col['value'], "UTF-8"), schema))
-        #values['value_map'] = F.from_json(F.decode(values['value'], "UTF-8"), schema)
-        yield T.Row(**values)
+        data = row.asDict()
+        schemaId = str(data['schema_id'])
+        schema=None
+        if self.schema_id_map.exists():
+          if self.schema_id_map.containsKey(schemaId):
+            schema = self.schema_id_map.getValue(schemaId)[0] # value is a tuple
+            schema = json.loads(schema)
+        if schema is None:
+          schema = self.getSchemaFromRegistry(schemaId)
+          self.schema_id_map.updateValue(schemaId, (str(schema),)) # Value is a tuple, see: https://docs.databricks.com/gcp/en/stateful-applications/
+        value_binary = data['value']
+        # We always return json even if the data was in avro or protobuf as this is supported by PyArrow (but no support for Variants at the moment)
+        data['value_json_str'], data['value_valid'] = self.deserialize(value_binary, schema)
+        row = T.Row(**data)
+        yield row
+  return SchemaRegistryQueryProcessor()
 
 def consume(topic: str, config: Dict[str, str]):
 
   print (f'Starting to consume from topic {topic}')
+  # Note: We need to use RocksDB as state store
   spark = SparkSession \
       .builder \
       .appName("ReadFromKafka") \
@@ -69,8 +106,6 @@ def consume(topic: str, config: Dict[str, str]):
     .option("subscribePattern", topic)
     .option("kafka.sasl.mechanism", config['sasl.mechanisms'])
     .option("kafka.security.protocol", config['security.protocol'])
-    # Either the next line or the line after that are required
-    #.option("kafka.sasl.jaas.config", f"kafkashaded.org.apache.kafka.common.security.plain.PlainLoginModule required username=\"{config['sasl.username']}\" password=\"{config['sasl.password']}\";")
     .option("kafka.sasl.jaas.config", f"org.apache.kafka.common.security.plain.PlainLoginModule required username=\"{config['sasl.username']}\" password=\"{config['sasl.password']}\";")
     .option("kafka.ssl.endpoint.identification.algorithm", "https")
     .option("startingOffsets", "earliest")
@@ -78,19 +113,6 @@ def consume(topic: str, config: Dict[str, str]):
     .option("minPartitions",64)
     .load()
   )
-  #schema = spark.read.json(df.rdd.map(lambda r: r['value'])).schema
-#  schema = T.StructType([
-#     T.StructField("measurement", T.StringType()),
-#     T.StructField("unit", T.StringType()),
-#     T.StructField("value", T.DoubleType())
-#     ])
-  # We assume that there might be a magic byte and 4 bytes with a schema ID at the beginning of the value.
-  # Lambda + UDF for extracting the i-th byte of the binary string as an integer
-  #byte_extractor_udf_func = lambda i: lambda a: a[i]
-  #byte_extractor_udf = lambda i: udf(byte_extractor_udf_func(i), returnType=T.IntegerType())
-  # Lambda + UDF for cutting the first n byte of the provided binary string and return the rest of the string
-  #cut_first_bytes_udf_func = lambda i: lambda a: a[i:]
-  #cut_first_bytes_udf = lambda i: udf(cut_first_bytes_udf_func(i), returnType=T.BinaryType())
 
   # This checks if a magic byte \x00 is present at the beginning of the value and extracts the schema ID into column "schema_id" if this is the case.
   # It then removes the five extra bytes just keeping the serialized value
@@ -100,25 +122,45 @@ def consume(topic: str, config: Dict[str, str]):
       ).otherwise(None)) \
     .withColumn("value", F.when(F.ascii(F.col("value"))==0, F.substring(F.col("value"), 6, F.character_length(F.col("value"))-5)).otherwise(F.col("value")))
 
-  kafka_input_schema = df.schema
-  kafka_schema_with_value_map = kafka_input_schema.add(T.StructField("value_map", T.MapType(T.StringType(), T.StringType()), False))
-  print (kafka_schema_with_value_map)
-#  values = df \
-#    .withColumn("value_str", F.from_json(F.decode("value", "UTF-8"), schema)) \
-#    .drop("value") \
-#    .select("*", "value_str.*") \
-#    .drop("value_str")
-  df = df.withColumn('value_map', F.create_map().cast(T.MapType(T.StringType(), T.StringType())))
-  values = df \
+  # We prepare two extra columns to be used by the stateful processor in the next step:
+  # value_json_str: Will contain a json string with the deserialized data
+  # value_valid: Will be True by default. If the processor is configured to check validity, it can be either True or False, depending on the result.
+  df = df.withColumn('value_json_str', F.lit(None).cast(T.StringType())) \
+    .withColumn('value_valid', F.lit(True))
+
+  # The stateful processor will unpack the events if necessary and optionally validate against the json schema
+  username, password = config.get('basic.auth.user.info').split(':')
+  schemaRegistryQueryProcessor = getSchemaRegistryQueryProcessor(
+     validateSchema=True,
+     schemaRegistryUrl=config.get('url'),
+     schemaRegistryUsername=username,
+     schemaRegistryPassword=password
+     )
+  df = df \
     .groupBy('partition') \
     .transformWithState(
-    statefulProcessor=SchemaRegistryQueryProcessor(),
-    outputStructType=kafka_schema_with_value_map,
+    statefulProcessor=schemaRegistryQueryProcessor,
+    outputStructType=df.schema,
     outputMode="Update",
+    #outputMode="Append",
     timeMode="None",
+  ) \
+  .drop('value')
+
+
+  # Create a variant from the json string. A variant type is used as the schema can evolve
+  df = df.withColumn("value_variant", F.parse_json("value_json_str")) \
+    .drop('value_json_str')
+
+  # Example how to extract data from a variant
+  df = df.select(
+      "*",
+      F.variant_get(F.col("value_variant"), "$.measurement", "string").alias("measurement"),
+      F.variant_get(F.col("value_variant"), "$.unit", "string").alias("unit"),
+      F.variant_get(F.col("value_variant"), "$.value", "double").alias("value")
   )
 
-  query = values \
+  query = df \
     .writeStream \
     .format("console") \
     .start()
