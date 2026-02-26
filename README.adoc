@@ -36,6 +36,14 @@ uv run spark-submit \
   consumer-spark-filter-schema-id.py
 ```
 
+```console
+export PACKAGES=org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1
+uv run spark-submit \
+  --packages "${PACKAGES}" \
+  --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  consumer-spark-stateful-processor-schema-registry.py
+```
 
 === Background
 

@@ -31,10 +31,10 @@ def read_config()->Dict[str, str]:
     return config
 
 # Use a factory for parameterizing the SchemaRegistryQueryProcessor wherever it is instanciated by Spark
-def getSchemaRegistryQueryProcessor(validateSchema: bool, schemaRegistryUrl: str, schemaRegistryUsername: str, schemaRegistryPassword: str):
+def getSchemaRegistryQueryProcessor(validateSchema: bool, schemaRegistryUrl: str, schemaRegistryUsername: str, schemaRegistryPassword: str, schemaTTLDurationMs: int=7*24*60*1000):
   class SchemaRegistryQueryProcessor(StatefulProcessor):
     def init(self, handle: StatefulProcessorHandle) -> None:
-        self.schema_id_map = handle.getMapState(stateName="schemas", userKeySchema="schema_id string", valueSchema="schema string")
+        self.schema_id_map = handle.getMapState(stateName="schemas", userKeySchema="schema_id string", valueSchema="schema string", ttlDurationMs=schemaTTLDurationMs)
         self.validateSchema = validateSchema
         self.schemaRegistryUrl = schemaRegistryUrl
         self.schemaRegistryUsername = schemaRegistryUsername
@@ -76,9 +76,11 @@ def getSchemaRegistryQueryProcessor(validateSchema: bool, schemaRegistryUrl: str
         schema=None
         if self.schema_id_map.exists():
           if self.schema_id_map.containsKey(schemaId):
+            print (f'Using cached schema for schema ID {schemaId}')
             schema = self.schema_id_map.getValue(schemaId)[0] # value is a tuple
             schema = json.loads(schema)
         if schema is None:
+          print (f'Querying schema for schema ID {schemaId} from registry (again?)')
           schema = self.getSchemaFromRegistry(schemaId)
           self.schema_id_map.updateValue(schemaId, (str(schema),)) # Value is a tuple, see: https://docs.databricks.com/gcp/en/stateful-applications/
         value_binary = data['value']
@@ -134,7 +136,9 @@ def consume(topic: str, config: Dict[str, str]):
      validateSchema=True,
      schemaRegistryUrl=config.get('url'),
      schemaRegistryUsername=username,
-     schemaRegistryPassword=password
+     schemaRegistryPassword=password,
+     schemaTTLDurationMs=1000 # Schemas are remembered for 1 second (for testing)
+     #schema_ttl_ms=7*24*60*1000 # Default: schemas are remembered for 1 week (=default retention time of topics)
      )
   df = df \
     .groupBy('partition') \
@@ -143,7 +147,7 @@ def consume(topic: str, config: Dict[str, str]):
     outputStructType=df.schema,
     outputMode="Update",
     #outputMode="Append",
-    timeMode="None",
+    timeMode="ProcessingTime",
   ) \
   .drop('value')
 
