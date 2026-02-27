@@ -10,6 +10,7 @@
 from typing import Any, Dict, Tuple
 import json
 import jsonschema
+import traceback
 import requests
 from pyspark.sql import SparkSession
 from pyspark.sql.streaming.stateful_processor import StatefulProcessor, StatefulProcessorHandle
@@ -56,36 +57,38 @@ def getSchemaRegistryQueryProcessor(validateSchema: bool, schemaRegistryUrl: str
 
     def deserialize_json(self, data: str, schema)->Tuple[str, bool]:
       decoded_data = data.decode('UTF-8')
-      valid = True
+      valid = None
       if self.validateSchema:
         try:
-          jsonschema.validate(decoded_data, schema)
-        except:
+          valid = True
+          json_data = json.loads(decoded_data)
+          jsonschema.validate(json_data, schema)
+        except Exception as ex:
           valid = False
       return decoded_data, valid
 
-    def deserialize(self, data_str: str, schema)->Tuple[str, bool]:
+    def deserialize(self, data_str: str, schema_str)->Tuple[str, bool]:
+      schema = json.loads(schema_str)
       if '$schema' in schema:
         return self.deserialize_json(data_str, schema)
-      return None, False
+      return None, None
 
     def handleInputRows(self, key, rows, timerValues) -> T.Iterator[T.Row]:
       for row in rows:
         data = row.asDict()
         schemaId = str(data['schema_id'])
-        schema=None
+        schema_str=None
         if self.schema_id_map.exists():
           if self.schema_id_map.containsKey(schemaId):
-            print (f'Using cached schema for schema ID {schemaId}')
-            schema = self.schema_id_map.getValue(schemaId)[0] # value is a tuple
-            schema = json.loads(schema)
-        if schema is None:
-          print (f'Querying schema for schema ID {schemaId} from registry (again?)')
-          schema = self.getSchemaFromRegistry(schemaId)
-          self.schema_id_map.updateValue(schemaId, (str(schema),)) # Value is a tuple, see: https://docs.databricks.com/gcp/en/stateful-applications/
+            #print (f'Using cached schema for schema ID {schemaId}')
+            schema_str = self.schema_id_map.getValue(schemaId)[0] # value is a tuple
+        if schema_str is None:
+          #print (f'Querying schema for schema ID {schemaId} from registry (again?)')
+          schema_str = self.getSchemaFromRegistry(schemaId)
+          self.schema_id_map.updateValue(schemaId, (str(schema_str),)) # Value is a tuple, see: https://docs.databricks.com/gcp/en/stateful-applications/
         value_binary = data['value']
         # We always return json even if the data was in avro or protobuf as this is supported by PyArrow (but no support for Variants at the moment)
-        data['value_json_str'], data['value_valid'] = self.deserialize(value_binary, schema)
+        data['value_json_str'], data['value_valid'] = self.deserialize(value_binary, schema_str)
         row = T.Row(**data)
         yield row
   return SchemaRegistryQueryProcessor()
@@ -137,16 +140,16 @@ def consume(topic: str, config: Dict[str, str]):
      schemaRegistryUrl=config.get('url'),
      schemaRegistryUsername=username,
      schemaRegistryPassword=password,
-     schemaTTLDurationMs=1000 # Schemas are remembered for 1 second (for testing)
-     #schema_ttl_ms=7*24*60*1000 # Default: schemas are remembered for 1 week (=default retention time of topics)
+     #schemaTTLDurationMs=1000 # Schemas are remembered for 1 second (for testing)
+     schemaTTLDurationMs=7*24*60*1000 # Default: schemas are remembered for 1 week (=default retention time of topics)
      )
   df = df \
     .groupBy('partition') \
     .transformWithState(
     statefulProcessor=schemaRegistryQueryProcessor,
     outputStructType=df.schema,
-    outputMode="Update",
-    #outputMode="Append",
+    #outputMode="Update",
+    outputMode="Append",
     timeMode="ProcessingTime",
   ) \
   .drop('value')
