@@ -33,7 +33,8 @@ def consume(topic: str, config: Dict[str, str]):
   config["auto.offset.reset"] = "earliest"
 
   # creates a new consumer instance
-  consumer = Consumer(config)
+  consumer_config = { key: config[key] for key in ['bootstrap.servers', 'security.protocol', 'sasl.mechanisms', 'sasl.username', 'sasl.password', 'group.id']}
+  consumer = Consumer(consumer_config)
 
   # subscribes to the specified topic
   consumer.subscribe([topic])
@@ -57,6 +58,7 @@ def consume(topic: str, config: Dict[str, str]):
 def main():
   config = read_config()
   topic_suffix = "test-no-schema"
+  #topic_suffix = "test-with-schema"
   topic = config.pop('topic.prefix').strip('"')+topic_suffix
   consume(topic, config)
 
