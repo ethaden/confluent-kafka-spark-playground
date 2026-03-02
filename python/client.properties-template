@@ -10,3 +10,8 @@ url=<SCHEMA_REGISTRY_URL>
 basic.auth.user.info=<SR_API_KEY_ID>:<SR_API_KEY_SECRET>
 topic.prefix=<YOUR_CUSTOM_TOPIC_PREFIX_OR_EMPTY_STRING>
 group.id=python-consumer-1
+
+kafka.cluster.id=
+tableflow.api.key=<TABLEFLOW_API_KEY_ID>
+tableflow.api.secret=<TABLEFLOW_API_KEY_SECRET>
+tableflow.rest.catalog.endpoint=<TABLEFLOW_REST_API_ENDPOINT>

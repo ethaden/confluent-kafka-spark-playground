@@ -30,7 +30,8 @@ def produce(topic: str, config: Dict[str, str]):
   # Remove schema registry entries from config
   config.pop('url')
   config.pop('basic.auth.user.info')
-  producer = Producer(config)
+  producer_config = { key: config[key] for key in ['bootstrap.servers', 'security.protocol', 'sasl.mechanisms', 'sasl.username', 'sasl.password']}
+  producer = Producer(producer_config)
 
   # produces a few sample messages
   for i in range(5):

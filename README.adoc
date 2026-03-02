@@ -1,5 +1,11 @@
 = Spark with Confluent Cloud Example
 
+This repositories demonstrates different ways how to consume events from Confluent Cloud Kafka clusters in Pyspark.
+
+CAUTION: Everything contained in this repository is not officially supported by Confluent.
+
+DISCLAIMER AND WARNING: You use this code at your own risk! Please do not use it for production systems. The author may not be held responsible for any harm caused by this code!
+
 == Preparations
 
 Set up a cluster in Confluent Cloud.
@@ -14,7 +20,8 @@ Change to the folder `python` and initialize the environment:
 uv venv
 ```
 
-
+Copy the `client.properties-template` to `client.properties` and customize it.
+You need an API key for a service account or user with read access to the test topics and a consumer group, if you want to use the producers you need write access, too. Additionally, you need to set up another API Key for fully-managed Schema Registry with read (write) access for the corresponding prefix, i.e. `test-with-schema`.
 
 == Usage
 
@@ -36,6 +43,27 @@ uv run spark-submit \
   consumer-spark-filter-schema-id.py
 ```
 
+You can get schemas from Schema Registry with this approach based on the stateful processor API in Spark:
+
+```console
+export PACKAGES=org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1
+uv run spark-submit \
+  --packages "${PACKAGES}" \
+  --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  consumer-spark-stateful-processor-schema-registry.py
+```
+
+Tableflow (this is workin progress):
+
+```console
+export TABLEFLOW_PACKAGES="org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.1"
+uv run spark-submit \
+  --packages "${TABLEFLOW_PACKAGES}" \
+  --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  --conf 'spark.driver.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
+  consumer-spark-tableflow.py
+```
 
 === Background
 
@@ -64,3 +92,4 @@ df.withColumn("schema_id", F.conv(F.hex(F.substring(F.col("schema_id_binary"),1,
 ```
 
 We need to use the `substring` method in the correct way here, but that's basically it.
+

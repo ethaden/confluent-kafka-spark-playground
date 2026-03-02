@@ -66,11 +66,11 @@ def produce(topic: str, config: Dict[str, str]):
       #'use.latest.version': True
   }
 
-  string_serializer = StringSerializer('utf_8')
   json_serializer = JSONSerializer(schema_str, schema_registry_client, measurement_to_dict, serializer_configs)
 
   # creates a new producer instance
-  producer = Producer(config)
+  producer_config = { key: config[key] for key in ['bootstrap.servers', 'security.protocol', 'sasl.mechanisms', 'sasl.username', 'sasl.password']}
+  producer = Producer(producer_config)
 
   # produces a few sample messages
   for i in range(5):
