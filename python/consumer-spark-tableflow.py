@@ -50,9 +50,13 @@ def consume(topic: str, config: Dict[str, str]):
     SHOW TABLES in `{kafka_cluster_id}`
   """).show()
 
+  spark.sql(f"""
+    SELECT * from `{kafka_cluster_id}`.`{topic}`
+  """).show()
+
 def main():
   config = read_config()
-  topic_suffix = "test-no-schema"
+  topic_suffix = "test-with-schema"
   topic = config.pop('topic.prefix').strip('"')+topic_suffix
   consume(topic, config)
 

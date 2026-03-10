@@ -54,10 +54,13 @@ uv run spark-submit \
   consumer-spark-stateful-processor-schema-registry.py
 ```
 
-Tableflow (this is workin progress):
+=== Tableflow
+
+For the next example, some preparations are required. First, create an S3 bucket, here we use AWS. You can update the code and use Microsoft Azure instead.
+Follow the instructions on the Confluent docs website and enable Tableflow with Iceberg for a topic.
 
 ```console
-export TABLEFLOW_PACKAGES="org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.1"
+export TABLEFLOW_PACKAGES="org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.1,org.apache.iceberg:iceberg-aws-bundle:1.10.1"
 uv run spark-submit \
   --packages "${TABLEFLOW_PACKAGES}" \
   --conf 'spark.executor.extraJavaOptions=-Dlog4j.configuration=log4j/log4j.properties' \
